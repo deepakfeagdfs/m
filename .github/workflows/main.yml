@@ -1,0 +1,59 @@
+name: Windows 2022 – Tailscale RDP
+
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 9999
+
+    steps:
+      # 1. Pull down the little helper scripts you still want
+      - name: Fetch helpers
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://storage.curvee.eu.org/start-2022.bat -OutFile start.bat
+          Invoke-WebRequest https://storage.curvee.eu.org/wallpaper.png  -OutFile wallpaper.png
+          Invoke-WebRequest https://storage.curvee.eu.org/wallpaper.bat  -OutFile wallpaper.bat
+          Invoke-WebRequest https://storage.curvee.eu.org/loop.bat       -OutFile loop.bat
+
+      # 2. Install Tailscale silently
+      - name: Install Tailscale
+        shell: pwsh
+        run: |
+          Write-Host "Downloading Tailscale..."
+          Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe" -OutFile "$env:TEMP\tailscale-setup.exe"
+          Write-Host "Installing..."
+          Start-Process -Wait -FilePath "$env:TEMP\tailscale-setup.exe" -ArgumentList "/quiet"
+          Write-Host "Tailscale installed."
+
+      # 3. Bring the node online with the hard-coded auth key
+      - name: Authorise & start Tailscale
+        shell: pwsh
+        run: |
+          $key = "tskey-auth-kicZZmZpc111CNTRL-DjQH4z58kKCxLB16MiV9LCzEFCHeuz22"
+          & "C:\Program Files (x86)\Tailscale\tailscale.exe" up --authkey=$key --accept-dns=false
+          Write-Host "Tailscale started.  Hostname below:"
+          & "C:\Program Files (x86)\Tailscale\tailscale.exe" status
+
+      # 4. Turn on RDP exactly like before
+      - name: Enable RDP
+        shell: pwsh
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -name "UserAuthentication" -Value 1
+          Copy-Item wallpaper.png C:\Users\Public\Desktop\wallpaper.png
+          Copy-Item wallpaper.bat  C:\Users\Public\Desktop\wallpaper.bat
+
+      # 5. Optional: show the Tailscale IP in the log so you can RDP straight away
+      - name: Print Tailscale IP
+        shell: pwsh
+        run: |
+          $ip = (Get-NetIPAddress -InterfaceAlias "Tailscale" -AddressFamily IPv4).IPAddress
+          Write-Host "RDP target (Tailscale): $ip"
+
+      # 6. Keep the runner alive until you cancel the job
+      - name: Keep-alive loop
+        shell: cmd
+        run: loop.bat
